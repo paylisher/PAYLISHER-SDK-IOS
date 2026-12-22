@@ -100,8 +100,8 @@ let package = Package(
         ),
         .binaryTarget(
             name: "PaylisherFramework",
-            url: "https://github.com/paylisher/PAYLISHER-SDK-IOS/releases/download/1.9.1/PaylisherFramework.xcframework.zip",
-            checksum: "1dc7b8e314149281e08a544b7b770fe480608f1bc3243f051341ae0b4213b880"
+            url: "https://github.com/paylisher/PAYLISHER-SDK-IOS/releases/download/1.9.2/PaylisherFramework.xcframework.zip",
+            checksum: "b7d004fb624707fc211423600650dfa1685bad5530bf527485bed2278c41a70f"
         ),
         // Self-contained NSE helper — Foundation + UserNotifications only.
         .target(
