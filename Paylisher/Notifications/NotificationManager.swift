@@ -356,6 +356,8 @@ public class NotificationManager {
     /// from `application(_:didFinishLaunchingWithOptions:)` after the SDK is set up. The
     /// `didReceive response` delegate will *also* fire shortly after; this helper dedupes via
     /// `gcm.message_id` / `google.message_id` so the event is captured exactly once.
+    /// This call opens no link: the link of the tap is opened, once, when
+    /// `handleNotificationResponse` is called for the same notification.
     @discardableResult
     public func handleLaunchOptions(_ launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         guard let userInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any] else {
@@ -371,8 +373,8 @@ public class NotificationManager {
         guard PaylisherNotificationDedupe.tryClaimOpen(userInfo: userInfo) else {
             return false
         }
-        // This path opens no link. Remembered so the tap handler that follows can still hand
-        // the link of this tap to the app's link handler.
+        // This path opens no link. Remembered so the tap handler that follows still opens
+        // the link of this tap.
         PaylisherNotificationLinkRouter.noteOpenReportedAtLaunch(userInfo)
 
         PaylisherNotificationEventTracker.capture(
@@ -438,11 +440,10 @@ public class NotificationManager {
 
         // Skip if we already captured this open from launchOptions on cold start.
         guard PaylisherNotificationDedupe.tryClaimOpen(userInfo: userInfo) else {
-            // `handleLaunchOptions` reports the open but opens no link, so without a link
-            // handler nothing more happens here, as before. With one, the app still gets the
-            // link of this tap, once.
-            if PaylisherNotificationLinkRouter.hasAppHandler,
-               PaylisherNotificationLinkRouter.takeOpenReportedAtLaunch(userInfo) {
+            // `handleLaunchOptions` reports the open but opens no link. The link of that tap
+            // is opened here instead, once: a second call for the same notification finds
+            // nothing left to take.
+            if PaylisherNotificationLinkRouter.takeOpenReportedAtLaunch(userInfo) {
                 openActionLink(of: userInfo)
             }
             return true
