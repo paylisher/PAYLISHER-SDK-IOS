@@ -25,7 +25,8 @@ class PaylisherInAppModalViewController: UIViewController {
     private let actionUrlString: String?
     private let actionText: String
     private let gcmMessageID: String
-    // Campaign id of the message, passed on to the app's link handler with the action link.
+    // Campaign id of the message, sent with its events and passed on to the app's link
+    // handler with the action link.
     private let pushId: String?
 
     // Stored so the overlay-tap gesture can check whether the touch is inside.
@@ -237,16 +238,41 @@ class PaylisherInAppModalViewController: UIViewController {
     @objc private func handleOverlayTap(_ sender: UITapGestureRecognizer) {
         let loc = sender.location(in: view)
         if !container.frame.contains(loc) {
+            captureClose(via: "overlay")
             dismiss(animated: true)
         }
     }
 
     @objc private func didTapActionButton() {
+        // Same events, fields and order as a button of the other in-app layouts.
+        let action = actionUrlString ?? ""
+        var properties: [String: Any?] = [
+            "action": action,
+            "type": "button",
+        ]
+        if !actionText.isEmpty {
+            properties["label"] = actionText
+        }
+        PaylisherNotificationEventTracker.capture(
+            "inappMessageButtonClick",
+            pushId: pushId,
+            properties: properties
+        )
+        captureClose(via: action.isEmpty ? "closeButton" : "intent")
+
         dismiss(animated: true) {
             if let urlStr = self.actionUrlString, !urlStr.isEmpty,
                let url = URL(string: urlStr) {
                 PaylisherNotificationLinkRouter.open(url, source: .inApp, pushId: self.pushId)
             }
         }
+    }
+
+    private func captureClose(via: String) {
+        PaylisherNotificationEventTracker.capture(
+            "inappMessageClose",
+            pushId: pushId,
+            properties: ["via": via]
+        )
     }
 }
