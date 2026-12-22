@@ -84,7 +84,8 @@ public class PaylisherNativeInAppNotificationManager {
             bodyAlign: bodyAlign,
             actionUrl: actionUrl,
             actionText: actionText,
-            gcmMessageID: gcmMessageID
+            gcmMessageID: gcmMessageID,
+            pushId: pushId
         )
         
         

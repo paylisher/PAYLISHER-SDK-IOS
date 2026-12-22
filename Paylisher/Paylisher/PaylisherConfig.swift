@@ -85,6 +85,26 @@ import UIKit
     /// kapalıysa iOS bu callback'i hiç çağırmaz; o yetki SDK'dan açılamaz.
     @objc public var autoHandleRemoteNotifications: Bool = true
 
+    /// Lets the app decide what happens with the link of a notification or of an in-app
+    /// message, before the SDK opens it.
+    ///
+    /// Default: nil. The SDK opens the link itself, exactly as it did before this option existed.
+    ///
+    /// When set, the SDK calls it on the main thread, at most once per tap, at the moment it
+    /// would open the link. Return true when the app has taken the link (it showed the screen,
+    /// or kept the link for later, for example until the user has logged in): the SDK then
+    /// opens nothing. Return false to let the SDK open the link as before. The open and click
+    /// events are captured before the call and do not depend on the answer.
+    ///
+    /// For a push notification the call comes about half a second after the tap. For an in-app
+    /// message it comes once the message is off the screen, so a screen the app presents in the
+    /// handler is not dismissed together with the message.
+    ///
+    /// An app whose notification links are universal links needs this: iOS does not route a
+    /// universal link back into the app that opens it, so a link to the app's own domain that
+    /// the SDK opens ends up in the browser.
+    @objc public var notificationLinkHandler: ((PaylisherNotificationLink) -> Bool)?
+
     /// SKAdNetwork (Apple privacy-preserving install attribution) configuration.
     ///
     /// Default: nil — SKAdNetwork is OFF and no StoreKit call is ever made. Assign a

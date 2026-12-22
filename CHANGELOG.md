@@ -1,6 +1,7 @@
 ## Next
 
 - Apple Ads (Apple Search Ads) install attribution via the AdServices framework: on the first launches after install the SDK obtains an attribution token (iOS 14.3+) and posts it to the campaign service, which resolves it with Apple. On by default (`PaylisherConfig.appleAdsAttributionEnabled`), no identifier read, no ATT prompt, no user-visible behaviour. Captures an `Apple Ads Attribution` event with campaign / ad group / keyword ids once the backend confirms an attributed install.
+- `PaylisherConfig.notificationLinkHandler`: lets the app take the link of a push notification or of an in-app message before the SDK opens it. Called on the main thread, at most once per tap. Return true when the app has taken the link (shown the screen, or kept it until the user has logged in), false to let the SDK open it as before. Needed when notification links are universal links, because iOS does not route a universal link back into the app that opens it. Not set by default, and then nothing changes.
 
 ## 3.13.3 - 2024-10-25
 

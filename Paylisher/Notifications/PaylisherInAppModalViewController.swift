@@ -25,6 +25,8 @@ class PaylisherInAppModalViewController: UIViewController {
     private let actionUrlString: String?
     private let actionText: String
     private let gcmMessageID: String
+    // Campaign id of the message, passed on to the app's link handler with the action link.
+    private let pushId: String?
 
     // Stored so the overlay-tap gesture can check whether the touch is inside.
     private let container = UIView()
@@ -45,7 +47,8 @@ class PaylisherInAppModalViewController: UIViewController {
          bodyAlign: String,
          actionUrl: String?,
          actionText: String,
-         gcmMessageID: String) {
+         gcmMessageID: String,
+         pushId: String? = nil) {
         self.titleText      = title
         self.bodyText       = body
         self.titleAlignment = Self.resolveAlignment(titleAlign)
@@ -53,6 +56,7 @@ class PaylisherInAppModalViewController: UIViewController {
         self.actionUrlString = actionUrl
         self.actionText     = actionText
         self.gcmMessageID   = gcmMessageID
+        self.pushId         = pushId
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
         modalTransitionStyle   = .crossDissolve
@@ -241,7 +245,7 @@ class PaylisherInAppModalViewController: UIViewController {
         dismiss(animated: true) {
             if let urlStr = self.actionUrlString, !urlStr.isEmpty,
                let url = URL(string: urlStr) {
-                UIApplication.shared.open(url)
+                PaylisherNotificationLinkRouter.open(url, source: .inApp, pushId: self.pushId)
             }
         }
     }

@@ -371,6 +371,9 @@ public class NotificationManager {
         guard PaylisherNotificationDedupe.tryClaimOpen(userInfo: userInfo) else {
             return false
         }
+        // This path opens no link. Remembered so the tap handler that follows can still hand
+        // the link of this tap to the app's link handler.
+        PaylisherNotificationLinkRouter.noteOpenReportedAtLaunch(userInfo)
 
         PaylisherNotificationEventTracker.capture(
             "notificationOpen",
@@ -405,8 +408,17 @@ public class NotificationManager {
 
     @discardableResult
     public func handleNotificationResponse(_ response: UNNotificationResponse) -> Bool {
-        let userInfo = response.notification.request.content.userInfo
+        return handleNotificationResponse(
+            userInfo: response.notification.request.content.userInfo,
+            actionIdentifier: response.actionIdentifier
+        )
+    }
 
+    /// The tap handling itself, on the payload and the action identifier alone. Kept apart
+    /// from the public entry point because a `UNNotificationResponse` can only be created by
+    /// the system.
+    @discardableResult
+    func handleNotificationResponse(userInfo: [AnyHashable: Any], actionIdentifier: String) -> Bool {
         // Accept the notification if it carries a Paylisher pushId, even when the source
         // marker is missing (some foreground delivery paths drop top-level data keys).
         let hasPaylisherSource = (userInfo["source"] as? String) == "Paylisher"
@@ -415,7 +427,7 @@ public class NotificationManager {
             return false
         }
 
-        if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+        if actionIdentifier == UNNotificationDismissActionIdentifier {
             PaylisherNotificationEventTracker.capture(
                 "notificationDismiss",
                 userInfo: userInfo,
@@ -426,6 +438,13 @@ public class NotificationManager {
 
         // Skip if we already captured this open from launchOptions on cold start.
         guard PaylisherNotificationDedupe.tryClaimOpen(userInfo: userInfo) else {
+            // `handleLaunchOptions` reports the open but opens no link, so without a link
+            // handler nothing more happens here, as before. With one, the app still gets the
+            // link of this tap, once.
+            if PaylisherNotificationLinkRouter.hasAppHandler,
+               PaylisherNotificationLinkRouter.takeOpenReportedAtLaunch(userInfo) {
+                openActionLink(of: userInfo)
+            }
             return true
         }
 
@@ -434,19 +453,32 @@ public class NotificationManager {
             userInfo: userInfo
         )
 
+        openActionLink(of: userInfo)
+
+        return true
+    }
+
+    /// Opens the `action` link of a tapped notification half a second after the tap, so the
+    /// app's interface is ready. Goes through the link router, which asks the app first when
+    /// it has set `PaylisherConfig.notificationLinkHandler`.
+    private func openActionLink(of userInfo: [AnyHashable: Any]) {
         if let actionURLString = userInfo["action"] as? String,
            !actionURLString.isEmpty,
            let actionURL = URL(string: actionURLString) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                UIApplication.shared.open(actionURL, options: [:], completionHandler: { success in
-                    print("FCM -> URL açma sonucu: \(success), url: \(actionURLString)")
-                })
+                PaylisherNotificationLinkRouter.open(
+                    actionURL,
+                    source: .push,
+                    pushId: PaylisherNotificationEventTracker.pushId(from: userInfo),
+                    userInfo: userInfo,
+                    completionHandler: { success in
+                        print("FCM -> URL açma sonucu: \(success), url: \(actionURLString)")
+                    }
+                )
             }
         } else {
             print("Action URL bulunamadı veya boş! action değeri: \(userInfo["action"] ?? "nil")")
         }
-
-        return true
     }
 
     private func scheduleNotification(with content: UNMutableNotificationContent, at date: Date) {
@@ -677,6 +709,104 @@ public enum PaylisherNotificationDedupe {
             keyPrefix: receivedClaimedKeyPrefix,
             listKey: receivedStoredKeysList
         )
+    }
+}
+
+/// Where a link passed to `PaylisherConfig.notificationLinkHandler` comes from.
+@objc public enum PaylisherNotificationLinkSource: Int {
+    /// The user tapped a push notification.
+    case push
+    /// The user tapped a button or another linked element of an in-app message.
+    case inApp
+}
+
+/// A link carried by a notification or by an in-app message, as passed to
+/// `PaylisherConfig.notificationLinkHandler`.
+@objc public final class PaylisherNotificationLink: NSObject {
+    /// The link the message asks to open.
+    @objc public let url: URL
+    /// Whether the link comes from a push notification or from an in-app message.
+    @objc public let source: PaylisherNotificationLinkSource
+    /// Campaign id of the message, when the SDK knows it.
+    @objc public let pushId: String?
+    /// The data of the message. Filled for a push notification, empty for an in-app message.
+    @objc public let userInfo: [AnyHashable: Any]
+
+    init(
+        url: URL,
+        source: PaylisherNotificationLinkSource,
+        pushId: String?,
+        userInfo: [AnyHashable: Any]
+    ) {
+        self.url = url
+        self.source = source
+        self.pushId = pushId
+        self.userInfo = userInfo
+        super.init()
+    }
+}
+
+/// The one place where the SDK opens a link that came with a notification or with an in-app
+/// message. Every such link goes through `open`, so the app's
+/// `PaylisherConfig.notificationLinkHandler` is asked first.
+enum PaylisherNotificationLinkRouter {
+    private static let launchLock = NSLock()
+    /// Notifications whose open was reported by `handleLaunchOptions` in this run of the app
+    /// and whose link nobody has handled yet. In memory only.
+    private static var openReportedAtLaunch = Set<String>()
+
+    /// True when the app has set `PaylisherConfig.notificationLinkHandler`.
+    static var hasAppHandler: Bool {
+        return PaylisherSDK.shared.config.notificationLinkHandler != nil
+    }
+
+    /// Opens `url`. Without a link handler this is the plain system call the SDK has always
+    /// made. With one, the handler is asked on the main thread and the system call is made
+    /// only when it answers false. `completionHandler` reports the result of the system call,
+    /// so it is not called when the app takes the link.
+    static func open(
+        _ url: URL,
+        source: PaylisherNotificationLinkSource,
+        pushId: String?,
+        userInfo: [AnyHashable: Any] = [:],
+        completionHandler: ((Bool) -> Void)? = nil
+    ) {
+        guard let handler = PaylisherSDK.shared.config.notificationLinkHandler else {
+            UIApplication.shared.open(url, options: [:], completionHandler: completionHandler)
+            return
+        }
+
+        let link = PaylisherNotificationLink(url: url, source: source, pushId: pushId, userInfo: userInfo)
+        let askApp = {
+            if handler(link) {
+                return
+            }
+            UIApplication.shared.open(url, options: [:], completionHandler: completionHandler)
+        }
+        if Thread.isMainThread {
+            askApp()
+        } else {
+            DispatchQueue.main.async(execute: askApp)
+        }
+    }
+
+    static func noteOpenReportedAtLaunch(_ userInfo: [AnyHashable: Any]) {
+        guard let key = PaylisherNotificationDedupe.messageKey(from: userInfo) else {
+            return
+        }
+        launchLock.lock()
+        openReportedAtLaunch.insert(key)
+        launchLock.unlock()
+    }
+
+    /// True, once, for a notification noted by `noteOpenReportedAtLaunch`.
+    static func takeOpenReportedAtLaunch(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let key = PaylisherNotificationDedupe.messageKey(from: userInfo) else {
+            return false
+        }
+        launchLock.lock()
+        defer { launchLock.unlock() }
+        return openReportedAtLaunch.remove(key) != nil
     }
 }
 

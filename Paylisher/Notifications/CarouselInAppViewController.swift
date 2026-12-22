@@ -960,7 +960,7 @@ class CarouselInAppViewController: UIViewController, UIScrollViewDelegate {
         )
     }
 
-    private func dismissInApp(via: String) {
+    private func dismissInApp(via: String, completion: (() -> Void)? = nil) {
         PaylisherNotificationEventTracker.capture(
             "inappMessageClose",
             pushId: pushId,
@@ -968,7 +968,7 @@ class CarouselInAppViewController: UIViewController, UIScrollViewDelegate {
         )
 
         guard let transitionType = currentLayout?.extra?.transition ?? layouts.first?.extra?.transition else {
-            dismiss(animated: true)
+            closeMessage(animated: true, then: completion)
             return
         }
 
@@ -986,8 +986,18 @@ class CarouselInAppViewController: UIViewController, UIScrollViewDelegate {
                 self.containerView.transform = .identity
             }
         }, completion: { _ in
-            self.dismiss(animated: false)
+            self.closeMessage(animated: false, then: completion)
         })
+    }
+
+    /// Dismisses the message and then runs `completion`. A message that is already off the
+    /// screen has nothing to dismiss, so `completion` runs right away.
+    private func closeMessage(animated: Bool, then completion: (() -> Void)?) {
+        if let completion, presentingViewController == nil {
+            completion()
+            return
+        }
+        dismiss(animated: animated, completion: completion)
     }
 
     // MARK: - Block Rendering
@@ -1517,7 +1527,16 @@ class CarouselInAppViewController: UIViewController, UIScrollViewDelegate {
         }
 
         if let url = URL(string: action) {
-            UIApplication.shared.open(url)
+            if PaylisherNotificationLinkRouter.hasAppHandler {
+                // The app may show a screen of its own for the link. It is asked once this
+                // message is off the screen, so that screen is not dismissed with the message.
+                let pushId = self.pushId
+                dismissInApp(via: "intent") {
+                    PaylisherNotificationLinkRouter.open(url, source: .inApp, pushId: pushId)
+                }
+                return
+            }
+            PaylisherNotificationLinkRouter.open(url, source: .inApp, pushId: pushId)
         }
         dismissInApp(via: "intent")
     }
