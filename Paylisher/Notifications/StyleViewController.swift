@@ -1092,6 +1092,7 @@ class StyleViewController: UIViewController {
                 label.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: adjustedMargin),
                 label.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -adjustedMargin),
             ])
+            bindTextAction(block.action, to: wrapper)
             return wrapper
         }
 
@@ -1105,15 +1106,22 @@ class StyleViewController: UIViewController {
             label.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -contentHorizontalInset),
         ])
 
-        if let action = block.action, !action.isEmpty {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTapAction(_:)))
-            wrapper.isUserInteractionEnabled = true
-            wrapper.accessibilityIdentifier = action
-            wrapper.accessibilityValue = "text"
-            wrapper.addGestureRecognizer(tap)
-        }
+        bindTextAction(block.action, to: wrapper)
 
         return wrapper
+    }
+
+    /// Makes the wrapper of a text block tappable when the block carries an action. Used by
+    /// every text block, with or without a horizontal margin.
+    private func bindTextAction(_ action: String?, to wrapper: UIView) {
+        guard let action, !action.isEmpty else {
+            return
+        }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTapAction(_:)))
+        wrapper.isUserInteractionEnabled = true
+        wrapper.accessibilityIdentifier = action
+        wrapper.accessibilityValue = "text"
+        wrapper.addGestureRecognizer(tap)
     }
 
     private func renderImageBlock(_ block: CustomInAppPayload.Layout.Blocks.ImageBlock) -> UIView {
